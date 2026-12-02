@@ -3,6 +3,7 @@ package com.korvex.audio;
 import android.app.Activity;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.BassBoost;
+import android.media.audiofx.LoudnessEnhancer;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -13,8 +14,12 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private Equalizer equalizer;
     private BassBoost bassBoost;
+    private LoudnessEnhancer loudnessEnhancer;
     private LinearLayout root, bandsBox;
-    private TextView status, bassValue;
+    private TextView status, bassValue, volumeValue, boosterState;
+    private SeekBar volumeSeek;
+    private Switch boosterSwitch;
+    private int volumePercent = 100;
     private final int accent = Color.rgb(145, 255, 75);
 
     @Override public void onCreate(Bundle state) {
@@ -48,11 +53,42 @@ public class MainActivity extends Activity {
         TextView title = text("Audio", 34, Color.WHITE, true);
         title.setPadding(0, dp(4), 0, dp(4));
         root.addView(title);
-        root.addView(text("Системные аудиоэффекты", 14, 0xFF9A9DA5, false));
+        root.addView(text("Усилитель и системные аудиоэффекты", 14, 0xFF9A9DA5, false));
 
         status = text("Подключение аудиоэффектов…", 13, 0xFFFFC46B, false);
-        status.setPadding(0, dp(16), 0, dp(16));
+        status.setPadding(0, dp(16), 0, dp(10));
         root.addView(status);
+
+        section("VOLUME BOOSTER");
+        volumeValue = text("100%", 30, Color.WHITE, true);
+        volumeValue.setPadding(0, dp(2), 0, dp(4));
+        root.addView(volumeValue);
+        volumeSeek = new SeekBar(this);
+        volumeSeek.setMax(400);
+        volumeSeek.setProgress(0);
+        root.addView(volumeSeek);
+        volumeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean user) {
+                volumePercent = 100 + p;
+                volumeValue.setText(volumePercent + "%");
+                applyVolumeGain();
+            }
+            public void onStartTrackingTouch(SeekBar s) {}
+            public void onStopTrackingTouch(SeekBar s) {}
+        });
+
+        boosterSwitch = new Switch(this);
+        boosterSwitch.setText("Включить усилитель");
+        boosterSwitch.setTextColor(Color.WHITE);
+        boosterSwitch.setPadding(0, dp(8), 0, dp(8));
+        boosterSwitch.setOnCheckedChangeListener((button, checked) -> {
+            boosterState.setText(checked ? "Усилитель включён" : "Усилитель выключен");
+            boosterState.setTextColor(checked ? accent : 0xFF9A9DA5);
+            applyVolumeGain();
+        });
+        root.addView(boosterSwitch);
+        boosterState = text("Усилитель выключен", 12, 0xFF9A9DA5, false);
+        root.addView(boosterState);
 
         section("ЭКВАЛАЙЗЕР");
         bandsBox = new LinearLayout(this);
@@ -92,7 +128,7 @@ public class MainActivity extends Activity {
         }
         root.addView(presets);
 
-        TextView note = text("Совместимость системных эффектов зависит от прошивки и устройства. Усиление может вызвать искажения; слушайте на комфортной громкости.", 12, 0xFF777C86, false);
+        TextView note = text("Усиление 100–500% — цифровой прирост сигнала, а не гарантированное увеличение громкости на каждом телефоне. Android может запрещать сторонним приложениям обработку звука других приложений. На высокой громкости возможны искажения и риск для слуха.", 12, 0xFF777C86, false);
         note.setPadding(0, dp(22), 0, 0);
         root.addView(note);
     }
@@ -103,7 +139,18 @@ public class MainActivity extends Activity {
         root.addView(t);
     }
 
+    private void applyVolumeGain() {
+        if (loudnessEnhancer == null) return;
+        try {
+            // 100% = 0 dB; 500% amplitude is approximately +14 dB (1400 mB).
+            float gainMb = (float)(Math.log(volumePercent / 100.0) / Math.log(10.0) * 2000.0);
+            loudnessEnhancer.setTargetGain(gainMb);
+            loudnessEnhancer.setEnabled(boosterSwitch != null && boosterSwitch.isChecked());
+        } catch (Exception ignored) {}
+    }
+
     private void initEffects() {
+        int available = 0;
         try {
             equalizer = new Equalizer(0, 0);
             equalizer.setEnabled(true);
@@ -130,17 +177,32 @@ public class MainActivity extends Activity {
                     public void onStopTrackingTouch(SeekBar s) {}
                 });
             }
-            try {
-                bassBoost = new BassBoost(0, 0);
-                bassBoost.setEnabled(true);
-            } catch (Exception e) {
-                bassBoost = null;
-            }
-            status.setText("Эффекты подключены · " + count + " полос");
+            available++;
+        } catch (Exception ignored) {
+            status.setText("Некоторые эффекты недоступны на этом устройстве.");
+        }
+
+        try {
+            bassBoost = new BassBoost(0, 0);
+            bassBoost.setEnabled(true);
+            available++;
+        } catch (Exception ignored) { bassBoost = null; }
+
+        try {
+            loudnessEnhancer = new LoudnessEnhancer(0);
+            loudnessEnhancer.setTargetGain(0);
+            loudnessEnhancer.setEnabled(false);
+            available++;
+        } catch (Exception ignored) { loudnessEnhancer = null; }
+
+        if (loudnessEnhancer != null) {
+            status.setText("Усилитель готов · настройка 100–500%");
             status.setTextColor(accent);
-        } catch (Exception e) {
-            status.setText("Устройство не разрешило системные эффекты. Глобальная обработка может быть недоступна.");
+        } else {
+            status.setText("Усилитель недоступен: прошивка не разрешила LoudnessEnhancer для системного звука.");
             status.setTextColor(0xFFFFC46B);
+            boosterSwitch.setEnabled(false);
+            volumeSeek.setEnabled(false);
         }
     }
 
@@ -171,5 +233,6 @@ public class MainActivity extends Activity {
         super.onDestroy();
         try { if (equalizer != null) { equalizer.setEnabled(false); equalizer.release(); } } catch (Exception ignored) {}
         try { if (bassBoost != null) { bassBoost.setEnabled(false); bassBoost.release(); } } catch (Exception ignored) {}
+        try { if (loudnessEnhancer != null) { loudnessEnhancer.setEnabled(false); loudnessEnhancer.release(); } } catch (Exception ignored) {}
     }
 }
