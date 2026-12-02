@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
         try {
             // 100% = 0 dB; 500% amplitude is approximately +14 dB (1400 mB).
             float gainMb = (float)(Math.log(volumePercent / 100.0) / Math.log(10.0) * 2000.0);
-            loudnessEnhancer.setTargetGain(gainMb);
+            loudnessEnhancer.setTargetGain((int)Math.round(gainMb));
             loudnessEnhancer.setEnabled(boosterSwitch != null && boosterSwitch.isChecked());
         } catch (Exception ignored) {}
     }
